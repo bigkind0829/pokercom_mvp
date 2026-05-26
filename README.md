@@ -52,9 +52,9 @@ VITE_SERVER_URL=http://127.0.0.1:8787
 
 | Service | URL |
 |---------|-----|
-| **API** | https://pokercom-mvp-api.dskim1729.workers.dev |
+| **Game (Pages)** | https://pokercom-mvp.pages.dev |
+| **API (Worker)** | https://pokercom-mvp-api.dskim1729.workers.dev |
 | **WebSocket** | `wss://pokercom-mvp-api.dskim1729.workers.dev/ws` |
-| **Health** | https://pokercom-mvp-api.dskim1729.workers.dev/health |
 
 See [DEPLOY.md](./DEPLOY.md) for the full checklist.
 
