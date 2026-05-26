@@ -1204,15 +1204,3 @@ export class GameEngine {
     }
   }
 }
-
-import { pathToFileURL } from "node:url";
-
-const isDirectRun =
-  typeof process !== "undefined" &&
-  process.argv[1] !== undefined &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
-
-if (isDirectRun) {
-  const engine = new GameEngine();
-  engine.runSimulation();
-}

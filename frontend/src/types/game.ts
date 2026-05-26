@@ -98,5 +98,5 @@ export type SeatView = {
 };
 
 export const SERVER_URL =
-  import.meta.env.VITE_SERVER_URL ?? "http://localhost:3000";
+  import.meta.env.VITE_SERVER_URL ?? "http://127.0.0.1:8787";
 export const STARTING_CHIPS = 1000;

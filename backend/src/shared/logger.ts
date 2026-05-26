@@ -1,10 +1,3 @@
-import { readFile, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
-import path from "node:path";
-
-/** 프로젝트 루트 기준 핸드 히스토리 파일 */
-const HISTORY_FILE = path.join(process.cwd(), "hand_history.json");
-
 export type PersonalityType = "Human" | "Tight" | "Casual" | "Whale";
 
 export type HandHistoryPlayer = {
@@ -69,31 +62,7 @@ export function resolvePersonality(player: {
   return "Casual";
 }
 
-/**
- * 핸드 히스토리를 프로젝트 루트 `hand_history.json` 배열에 누적 저장합니다.
- * (게임 코어 로직과 분리 — 플러그인은 이 파일만 읽으면 됩니다.)
- */
-export async function saveHandHistory(handData: any): Promise<void> {
-  let history: HandHistory[] = [];
-
-  if (existsSync(HISTORY_FILE)) {
-    try {
-      const raw = await readFile(HISTORY_FILE, "utf-8");
-      if (raw.trim().length > 0) {
-        const parsed: unknown = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          history = parsed as HandHistory[];
-        }
-      }
-    } catch {
-      history = [];
-    }
-  }
-
-  history.push(handData);
-  await writeFile(HISTORY_FILE, JSON.stringify(history, null, 2), "utf-8");
-}
-
-export function getHandHistoryFilePath(): string {
-  return HISTORY_FILE;
+/** Workers/Node 공통 — 콘솔 로그 (파일 저장은 추후 R2 등으로 확장) */
+export async function saveHandHistory(handData: HandHistory): Promise<void> {
+  console.log(`[hand_history] ${handData.hand_id}`);
 }

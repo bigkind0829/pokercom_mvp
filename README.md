@@ -1,22 +1,29 @@
 # pokercom_mvp
 
-6-max SNG Texas Hold'em MVP — real-time WebSocket backend + React frontend.
+6-max SNG Texas Hold'em MVP on **Cloudflare** (Workers + Pages).
 
-## Repository
+- **Backend:** Cloudflare Workers + Durable Objects (WebSocket)
+- **Frontend:** React + Vite on Cloudflare Pages
 
-https://github.com/bigkind0829/pokercom_mvp
+Repository: https://github.com/bigkind0829/pokercom_mvp
 
-## Structure
+## Architecture
 
 ```
-pokercom_mvp/
-├── backend/   # Node.js + Socket.IO game server
-└── frontend/  # Vite + React client
+Browser (Pages)
+    │  wss://…/ws  (JSON WebSocket)
+    ▼
+Worker (index.ts)
+    │  routes to
+    ▼
+PokerHub Durable Object  ← queue, games, GameEngine
 ```
+
+Socket.IO was replaced with a simple JSON protocol (`{ type, payload }`) compatible with the existing frontend event names.
 
 ## Local development
 
-### 1. Backend
+### Backend (Wrangler)
 
 ```bash
 cd backend
@@ -24,9 +31,9 @@ npm install
 npm run dev
 ```
 
-Runs on http://localhost:3000
+Default: `http://127.0.0.1:8787` · WebSocket: `ws://127.0.0.1:8787/ws`
 
-### 2. Frontend
+### Frontend
 
 ```bash
 cd frontend
@@ -35,53 +42,93 @@ cp .env.example .env
 npm run dev
 ```
 
-Opens on http://localhost:5173
+`.env`:
 
-## Environment variables
+```
+VITE_SERVER_URL=http://127.0.0.1:8787
+```
 
-### Backend (`backend/.env`)
+## Deployed URLs (production)
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `PORT` | `3000` | HTTP / WebSocket port |
-| `FRONTEND_URL` | `*` | CORS origin (set to your frontend URL in production) |
+| Service | URL |
+|---------|-----|
+| **API** | https://pokercom-mvp-api.dskim1729.workers.dev |
+| **WebSocket** | `wss://pokercom-mvp-api.dskim1729.workers.dev/ws` |
+| **Health** | https://pokercom-mvp-api.dskim1729.workers.dev/health |
 
-### Frontend (`frontend/.env`)
+See [DEPLOY.md](./DEPLOY.md) for the full checklist.
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `VITE_SERVER_URL` | `http://localhost:3000` | Backend WebSocket URL |
+## Deploy to Cloudflare
 
-## Deploy
-
-### Backend (Railway / Render / Fly.io)
-
-- Root directory: `backend`
-- Build: `npm install && npm run build`
-- Start: `npm start`
-- Set `PORT` and `FRONTEND_URL` (e.g. `https://your-app.vercel.app`)
-
-### Frontend (Vercel / Netlify)
-
-- Root directory: `frontend`
-- Build: `npm run build`
-- Output: `dist`
-- Set `VITE_SERVER_URL` to your deployed backend URL
-
-## Socket events
-
-| Event | Direction | Description |
-|-------|-----------|-------------|
-| `joinQueue` | client → server | Enter matchmaking queue |
-| `player_action` | client → server | FOLD / CALL / RAISE |
-| `request_action` | server → client | Your turn |
-| `player_action_broadcast` | server → all | Table updates |
-| `game_started` / `hand_started` | server → client | New game / hand |
-
-## Tests (backend)
+### 1. Backend (Workers)
 
 ```bash
 cd backend
-node --import tsx scripts/engine-seating.test.ts
-node --import tsx scripts/preflop-scenario.test.ts
+npx wrangler login
+npm run deploy
+```
+
+Set **`FRONTEND_URL`** in Cloudflare dashboard (Workers → pokercom-mvp-api → Settings → Variables):
+
+```
+https://your-project.pages.dev
+```
+
+Or multiple origins comma-separated.
+
+Note the Worker URL, e.g. `https://pokercom-mvp-api.<account>.workers.dev`
+
+> **Free plan:** Durable Objects require `new_sqlite_classes` in `wrangler.toml` (not `new_classes`). Error `10097` means this migration type is wrong.
+
+### 2. Frontend (Pages)
+
+1. Cloudflare Dashboard → **Workers & Pages** → **Create** → **Pages** → Connect GitHub
+2. Repository: `bigkind0829/pokercom_mvp`
+3. **Root directory:** `frontend`
+4. **Build command:** `npm run build`
+5. **Build output:** `dist`
+6. **Environment variable:**
+
+```
+VITE_SERVER_URL=https://pokercom-mvp-api.<account>.workers.dev
+```
+
+7. Deploy, then update backend `FRONTEND_URL` to your Pages URL and redeploy Worker.
+
+## WebSocket protocol
+
+**Client → server**
+
+```json
+{ "type": "joinQueue" }
+{ "type": "leaveQueue" }
+{ "type": "player_action", "payload": { "action": "CALL" } }
+```
+
+**Server → client**
+
+```json
+{ "type": "queue_joined", "payload": { "position": 1, "queueSize": 1, "waitMs": 15000 } }
+{ "type": "request_action", "payload": { … } }
+{ "type": "player_action_broadcast", "payload": { … } }
+```
+
+## Tests
+
+```bash
+cd backend
+npm run test:seating
+npm run test:preflop
+npm run sim
+```
+
+## Project layout
+
+```
+backend/
+  src/worker/       # Cloudflare Worker + PokerHub DO
+  src/core/         # Game engine (shared)
+frontend/
+  src/hooks/        # useGameSocket (native WebSocket)
+  src/lib/          # ws client helpers
 ```

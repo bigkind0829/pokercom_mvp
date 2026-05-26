@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { io, type Socket } from "socket.io-client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createGameWsClient, type GameWsClient, type ServerEventHandler } from "../lib/gameWsClient";
+import { toWebSocketUrl } from "../lib/wsUrl";
 import {
   SERVER_URL,
   STARTING_CHIPS,
@@ -79,7 +80,7 @@ function applyHandParticipation(
 }
 
 export function useGameSocket() {
-  const [socket, setSocket] = useState<Socket | null>(null);
+  const clientRef = useRef<GameWsClient | null>(null);
   const [connected, setConnected] = useState(false);
   const [queueInfo, setQueueInfo] = useState("대기열에 참가하세요");
   const [gameId, setGameId] = useState<string | null>(null);
@@ -108,7 +109,7 @@ export function useGameSocket() {
     null,
   );
 
-  const applyBlindPositions = (data: {
+  const applyBlindPositions = useCallback((data: {
     buttonSeat?: number;
     sbSeat?: number;
     bbSeat?: number;
@@ -118,10 +119,12 @@ export function useGameSocket() {
     if (data.sbSeat !== undefined) setSbSeat(data.sbSeat);
     if (data.bbSeat !== undefined) setBbSeat(data.bbSeat);
     if (data.blinds !== undefined) setBlinds(data.blinds);
-  };
+  }, []);
 
   useEffect(() => {
-    const s = io(SERVER_URL, { transports: ["websocket", "polling"] });
+    const wsUrl = toWebSocketUrl(SERVER_URL);
+    const client = createGameWsClient(wsUrl);
+    clientRef.current = client;
 
     const applyCardState = (holeCards?: string[], nextBoard?: string[]) => {
       if (holeCards && holeCards.length >= 2) {
@@ -131,68 +134,73 @@ export function useGameSocket() {
       if (nextBoard !== undefined) setBoard(nextBoard);
     };
 
-    s.on("connect", () => {
+    const onConnect = () => {
       setConnected(true);
       setQueueInfo("서버 연결됨 — 대기열 입장 가능");
-    });
+    };
 
-    s.on("disconnect", () => {
+    const onDisconnect = () => {
       setConnected(false);
       setQueueInfo("서버 연결 끊김");
-    });
+    };
 
-    s.on("queue_joined", (data: { position: number; queueSize: number; waitMs: number }) => {
+    const onQueueJoined: ServerEventHandler = (payload) => {
+      const data = payload as {
+        position: number;
+        queueSize: number;
+        waitMs: number;
+      };
       setQueueInfo(
         `대기열 ${data.position}번째 (${data.queueSize}/6) · ${Math.round(data.waitMs / 1000)}초 후 봇 매칭`,
       );
-    });
+    };
 
-    s.on("queue_error", (data: { message: string }) => {
+    const onQueueError: ServerEventHandler = (payload) => {
+      const data = payload as { message: string };
       setQueueInfo(`오류: ${data.message}`);
-    });
+    };
 
-    s.on(
-      "game_started",
-      (data: {
+    const onGameStarted: ServerEventHandler = (payload) => {
+      const data = payload as {
         gameId: string;
         seat: number;
         table: TableEntry[];
         holeCards?: string[];
         board?: string[];
-      }) => {
-        setGameId(data.gameId);
-        setMySeat(data.seat);
-        setPot(0);
-        setStreet("PREFLOP");
-        setHandNumber(0);
-        setPendingAction(null);
-        setMyHoleCards(null);
-        setBoard(data.board ?? []);
-        setCurrentTurnSeat(null);
-        setButtonSeat(null);
-        setSbSeat(null);
-        setBbSeat(null);
-        setBlinds(null);
-        applyCardState(data.holeCards, data.board ?? []);
-        setQueueInfo(`게임 시작! 내 시트: ${data.seat}`);
+      };
+      setGameId(data.gameId);
+      setMySeat(data.seat);
+      setPot(0);
+      setStreet("PREFLOP");
+      setHandNumber(0);
+      setPendingAction(null);
+      setMyHoleCards(null);
+      setBoard(data.board ?? []);
+      setCurrentTurnSeat(null);
+      setButtonSeat(null);
+      setSbSeat(null);
+      setBbSeat(null);
+      setBlinds(null);
+      applyCardState(data.holeCards, data.board ?? []);
+      setQueueInfo(`게임 시작! 내 시트: ${data.seat}`);
 
-        const next: Record<number, SeatView> = {};
-        for (const p of data.table) {
-          next[p.seat] = {
-            seat: p.seat,
-            id: p.id,
-            isBot: p.isBot,
-            chips: STARTING_CHIPS,
-            lastAction: "",
-            folded: false,
-            streetBet: 0,
-          };
-        }
-        setSeats(next);
-      },
-    );
+      const next: Record<number, SeatView> = {};
+      for (const p of data.table) {
+        next[p.seat] = {
+          seat: p.seat,
+          id: p.id,
+          isBot: p.isBot,
+          chips: STARTING_CHIPS,
+          lastAction: "",
+          folded: false,
+          streetBet: 0,
+        };
+      }
+      setSeats(next);
+    };
 
-    s.on("hand_started", (data: HandStartedPayload) => {
+    const onHandStarted: ServerEventHandler = (payload) => {
+      const data = payload as HandStartedPayload;
       setHandNumber(data.handNumber);
       setStreet(data.street);
       setCurrentTurnSeat(null);
@@ -203,9 +211,10 @@ export function useGameSocket() {
       setSeats((prev) =>
         applyHandParticipation(resetSeatsForNewHand(prev), data.seatsInHand),
       );
-    });
+    };
 
-    s.on("player_action_broadcast", (data: ActionBroadcast) => {
+    const onPlayerActionBroadcast: ServerEventHandler = (payload) => {
+      const data = payload as ActionBroadcast;
       setPot(data.pot);
       setStreet(data.street);
       setHandNumber(data.handNumber);
@@ -301,39 +310,63 @@ export function useGameSocket() {
       setStatusLog(
         `[${data.street}] 시트 ${data.seat} ${formatActionLabel(data)} · 팟 ${data.pot}`,
       );
-    });
+    };
 
-    s.on("request_action", (data: RequestActionPayload) => {
+    const onRequestAction: ServerEventHandler = (payload) => {
+      const data = payload as RequestActionPayload;
       setPendingAction(data);
       setCurrentTurnSeat(data.currentTurnSeat);
       applyCardState(data.holeCards, data.board);
       setStatusLog(
         `내 턴! ${data.street} · 콜 ${data.toCall} · ${data.timeoutMs / 1000}초`,
       );
-    });
-
-    s.on("action_error", (data: { message: string }) => {
-      setStatusLog(`액션 오류: ${data.message}`);
-    });
-
-    setSocket(s);
-    return () => {
-      s.disconnect();
     };
-  }, []);
+
+    const onActionError: ServerEventHandler = (payload) => {
+      const data = payload as { message: string };
+      setStatusLog(`액션 오류: ${data.message}`);
+    };
+
+    client.on("connect", onConnect);
+    client.on("disconnect", onDisconnect);
+    client.on("queue_joined", onQueueJoined);
+    client.on("queue_error", onQueueError);
+    client.on("game_started", onGameStarted);
+    client.on("hand_started", onHandStarted);
+    client.on("player_action_broadcast", onPlayerActionBroadcast);
+    client.on("request_action", onRequestAction);
+    client.on("action_error", onActionError);
+
+    client.connect();
+
+    return () => {
+      client.off("connect", onConnect);
+      client.off("disconnect", onDisconnect);
+      client.off("queue_joined", onQueueJoined);
+      client.off("queue_error", onQueueError);
+      client.off("game_started", onGameStarted);
+      client.off("hand_started", onHandStarted);
+      client.off("player_action_broadcast", onPlayerActionBroadcast);
+      client.off("request_action", onRequestAction);
+      client.off("action_error", onActionError);
+      client.disconnect();
+      clientRef.current = null;
+    };
+  }, [applyBlindPositions]);
 
   useEffect(() => {
     if (pendingAction) setRaiseAmount(pendingAction.minRaise);
   }, [pendingAction]);
 
   const joinQueue = useCallback(() => {
-    socket?.emit("joinQueue");
+    clientRef.current?.emitJoinQueue();
     setQueueInfo("대기열 입장 요청 중…");
-  }, [socket]);
+  }, []);
 
   const sendAction = useCallback(
     (action: PlayerActionType) => {
-      if (!pendingAction || !socket) return;
+      const client = clientRef.current;
+      if (!pendingAction || !client) return;
 
       if (action === "RAISE") {
         if (!pendingAction.canRaise) {
@@ -356,11 +389,11 @@ export function useGameSocket() {
           ? { action: "RAISE", amount: raiseAmount }
           : { action };
 
-      socket.emit("player_action", payload);
+      client.emitPlayerAction(payload);
       setPendingAction(null);
       setCurrentTurnSeat(null);
     },
-    [pendingAction, socket, raiseAmount],
+    [pendingAction, raiseAmount],
   );
 
   const isMyTurn = pendingAction !== null && pendingAction.seat === mySeat;

@@ -2,27 +2,20 @@
   "name": "pokercom-mvp-backend",
   "version": "1.0.0",
   "type": "module",
-  "main": "dist/server.js",
+  "private": true,
   "scripts": {
-    "start": "node dist/server.js",
-    "dev": "tsx src/server.ts",
-    "build": "tsc",
-    "sim": "tsx src/core/engine.ts",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "sim": "tsx scripts/run-simulation.ts",
     "test:seating": "node --import tsx scripts/engine-seating.test.ts",
     "test:preflop": "node --import tsx scripts/preflop-scenario.test.ts"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "description": "",
   "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250204.0",
     "@types/node": "^25.9.1",
-    "@types/socket.io": "^3.0.1",
-    "socket.io-client": "^4.8.3",
     "tsx": "^4.22.3",
-    "typescript": "^6.0.3"
-  },
-  "dependencies": {
-    "socket.io": "^4.8.3"
+    "typescript": "^6.0.3",
+    "wrangler": "^4.14.0"
   }
 }
